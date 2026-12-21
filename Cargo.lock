@@ -1197,6 +1197,7 @@ dependencies = [
  "chrono",
  "clap",
  "placer-pack",
+ "rustix",
  "serde",
  "sha2 0.11.3",
  "slog",

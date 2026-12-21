@@ -239,6 +239,7 @@ mod tests {
             uid: users::get_current_uid(),
             gid: users::get_current_gid(),
             args: hook_args,
+            timeout: std::time::Duration::from_secs(30),
         }
     }
 
