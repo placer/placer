@@ -56,9 +56,9 @@ after-hook failure does not restore the previous content.
 
 ## Build and check
 
-Use Rust 1.91 or later on a Unix host. CI checks Linux on stable Rust and the
-minimum supported Rust version, plus stable Rust on macOS. No Protocol Buffers
-compiler is required.
+Linux is the supported platform for now. Use Rust 1.91 or later; CI checks stable
+Rust and the minimum supported Rust version. No Protocol Buffers compiler is
+required.
 
 ```sh
 cargo build --locked --workspace --release
