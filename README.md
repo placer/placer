@@ -46,9 +46,13 @@ Each file follows this sequence:
 5. Replace the destination, then run after-hooks against the installed file.
 
 Hook arguments equal to `%f` are replaced with the relevant pathname. Hooks run
-under their own configured user and group. Replacement is per file: a pack is not
-a transaction across multiple files, and an after-hook failure does not restore
-the previous content.
+under their own configured user and group, with EOF on stdin. Each hook has a
+`timeout-seconds` setting, defaulting to 30. Use foreground commands whose children
+remain in the assigned process group; a timeout terminates that group and reports
+a hook failure. Increase the timeout explicitly for commands that need longer.
+
+Replacement is per file: a pack is not a transaction across multiple files, and an
+after-hook failure does not restore the previous content.
 
 ## Build and check
 

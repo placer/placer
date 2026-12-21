@@ -23,6 +23,7 @@ mode = "0600"
 user = "root"
 group = "root"
 args = ["-t", "-f", "%f"]
+timeout-seconds = 30
 
 # After-hooks run after replacement. %f refers to the installed destination.
 # The service is named "ssh" on Debian and "sshd" on some other systems.
@@ -30,6 +31,10 @@ args = ["-t", "-f", "%f"]
 user = "root"
 group = "root"
 args = ["reload", "ssh"]
+timeout-seconds = 30
+
+# Hooks run in the foreground with no interactive input. Timeout terminates the
+# hook's process group. Failed hooks are reported without automatic retry.
 
 # The historical [log], [cache], and [quarantine] sections are accepted with
 # a warning but have no effect. Logging goes to stderr for service managers.

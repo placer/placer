@@ -41,4 +41,12 @@ pub struct HookConfig {
 
     /// Arguments to pass to the program
     pub args: Option<Vec<String>>,
+
+    /// Maximum execution time before terminating the hook's process group.
+    #[serde(rename = "timeout-seconds", default = "default_hook_timeout")]
+    pub timeout_seconds: u64,
+}
+
+fn default_hook_timeout() -> u64 {
+    30
 }
