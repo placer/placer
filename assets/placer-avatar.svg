@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="43 -12 320 320" role="img" aria-labelledby="title description">
+  <title id="title">Placer robot</title>
+  <desc id="description">The Placer robot's gray helmet, burgundy face, and red eyes, framed as a square avatar with a transparent background.</desc>
+  <defs>
+    <!-- The same head geometry is used in the full logo and square avatar. -->
+    <g id="robot-head" stroke="#252629" stroke-linecap="round" stroke-linejoin="round">
+      <g id="collar">
+        <path fill="#777b80" stroke-width="5.5" d="M105 186 C91 191 79 203 80 218 C82 241 118 264 165 275 C210 286 263 281 295 265 C317 254 327 240 322 225 C317 211 306 199 295 193 Z"/>
+        <path fill="none" stroke-width="3" d="M83 224 C107 249 147 265 190 271 C238 277 286 267 316 244"/>
+      </g>
+      <g id="helmet">
+        <path fill="#c6c8cb" stroke-width="6" d="M108 166 C99 142 101 103 115 73 C130 41 153 22 183 19 C213 15 242 26 263 47 C277 61 288 78 297 94 C307 112 308 142 307 171 C306 198 293 219 271 229 C247 240 211 240 180 231 C145 222 119 200 108 166 Z"/>
+        <path fill="#4b1218" stroke-width="4.2" d="M163 148 C178 116 204 88 232 74 C253 64 273 65 287 76 C303 89 308 113 308 143 L307 175 C287 191 259 197 231 194 C203 192 180 179 163 159 Q159 154 163 148 Z"/>
+        <g id="eyes" fill="#d8483a" stroke-width="3.1" transform="translate(6 4)">
+          <path id="left-eye" d="M185 121 Q194 114 202 119 L207 122 Q209 124 210 127 L218 144 Q220 148 217 152 L213 156 Q210 159 206 158 L195 154 Q191 153 189 149 L180 130 Q177 124 185 121 Z"/>
+          <use href="#left-eye" transform="translate(63 -2) scale(.91)"/>
+        </g>
+        <g id="eye-highlights" fill="#f6aaa2" stroke="none" transform="translate(6 4)">
+          <circle cx="189.5" cy="127" r="3.8"/>
+          <circle cx="235.4" cy="113.6" r="3.46"/>
+        </g>
+      </g>
+    </g>
+  </defs>
+  <use href="#robot-head"/>
+</svg>

@@ -1,6 +1,8 @@
 # Placer
 
-Minimum viable configuration management with an emphasis on security.
+![Placer logo](assets/placer.svg)
+
+Security-centric minimum viable configuration management.
 
 Placer distributes bundles of configuration files and installs them according to
 policy on each host. That policy names the permitted destinations, the pack that
@@ -9,10 +11,8 @@ after replacement.
 
 ## Status
 
-Placer is a development prototype. The original implementation was written around
-2018 and [imported in 2024]. This refresh restores a buildable workspace, updates
-dependencies, repairs the HTTP worker and placement hooks, and adds regression
-tests and CI.
+Placer is a development prototype, dating back to 2018 where iqlusion was
+running it in production, but this open source implementation has diverged.
 
 The existing pack schema and keyring representation are retained. A pack format
 redesign is separate work. Tests cover the current implementation and fixed
@@ -148,5 +148,4 @@ configuration through locally configured destinations and validation hooks. Keep
 that integration separate from the build and runtime refresh so its deployment
 requirements can be reviewed on their own.
 
-[imported in 2024]: https://github.com/placer/placer/commit/4c588ed52b362b7e7399a42d1447f465c4e6a99f
 [placer.toml.example]: placer.toml.example
