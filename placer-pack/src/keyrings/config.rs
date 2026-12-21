@@ -1,14 +1,14 @@
 //! Keyring configuration file
 
 use crate::error::Error;
-use crate::keyuri::{bech32k, ENCRYPTION_KEY_PREFIX, SIGNING_KEY_PREFIX};
-use clear_on_drop::clear::Clear;
-use rand::{OsRng, Rng};
+use crate::keyuri::{ENCRYPTION_KEY_PREFIX, SIGNING_KEY_PREFIX, bech32k};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::crypto::{ENCRYPTION_KEY_SIZE, SIGNING_KEY_SIZE};
 
@@ -33,29 +33,25 @@ pub struct Config {
 impl Config {
     /// Create a new random set of keys
     pub fn generate_random() -> Result<Self, Error> {
-        let mut rng = OsRng::new().unwrap_or_else(|e| {
-            panic!("OS random number generator failure! {}", e);
-        });
-
-        let mut signing_key_bytes = [0u8; SIGNING_KEY_SIZE];
-        rng.fill_bytes(&mut signing_key_bytes[..]);
+        let mut signing_key_bytes = Zeroizing::new([0u8; SIGNING_KEY_SIZE]);
+        getrandom::fill(signing_key_bytes.as_mut())
+            .map_err(|e| err!(Crypto, "OS random number generator failure: {}", e))?;
 
         let mut signing_keys = BTreeMap::new();
         signing_keys.insert(
             DEFAULT_KEY_LABEL.to_owned(),
-            bech32k::encode(SIGNING_KEY_PREFIX, &signing_key_bytes),
+            bech32k::encode(SIGNING_KEY_PREFIX, signing_key_bytes.as_ref()),
         );
-        signing_key_bytes.clear();
 
-        let mut encryption_key_bytes = [0u8; ENCRYPTION_KEY_SIZE];
-        rng.fill_bytes(&mut encryption_key_bytes[..]);
+        let mut encryption_key_bytes = Zeroizing::new([0u8; ENCRYPTION_KEY_SIZE]);
+        getrandom::fill(encryption_key_bytes.as_mut())
+            .map_err(|e| err!(Crypto, "OS random number generator failure: {}", e))?;
 
         let mut encryption_keys = BTreeMap::new();
         encryption_keys.insert(
             DEFAULT_KEY_LABEL.to_owned(),
-            bech32k::encode(ENCRYPTION_KEY_PREFIX, &encryption_key_bytes),
+            bech32k::encode(ENCRYPTION_KEY_PREFIX, encryption_key_bytes.as_ref()),
         );
-        encryption_key_bytes.clear();
 
         Ok(Self {
             signing: signing_keys,
@@ -68,8 +64,8 @@ impl Config {
         let mut file = File::open(filename)
             .map_err(|e| err!(Io, "couldn't open {}: {}", filename.to_string_lossy(), e))?;
 
-        let mut data = String::new();
-        file.read_to_string(&mut data).unwrap();
+        let mut data = Zeroizing::new(String::new());
+        file.read_to_string(&mut data)?;
 
         toml::from_str(&data).map_err(|e| {
             err!(
@@ -84,7 +80,10 @@ impl Config {
     /// Save the keyring configuration to a file
     pub fn save(&self, path: &Path) -> Result<(), Error> {
         let filename = path.to_string_lossy();
-        let mut toml = toml::to_string(self).unwrap();
+        let toml = Zeroizing::new(
+            toml::to_string(self)
+                .map_err(|e| err!(Serialization, "couldn't encode keyring: {}", e))?,
+        );
 
         let mut file = OpenOptions::new()
             .create(true)
@@ -93,6 +92,10 @@ impl Config {
             .mode(REQUIRED_FILE_PERMISSIONS)
             .open(path)
             .map_err(|e| err!(Io, "couldn't open {} for writing: {}", filename, e))?;
+
+        // OpenOptions::mode only applies when creating a new file. A forced
+        // replacement must also restrict an existing file before writing keys.
+        file.set_permissions(std::fs::Permissions::from_mode(REQUIRED_FILE_PERMISSIONS))?;
 
         writeln!(&mut file, "# placer signing key configuration")?;
         writeln!(
@@ -103,7 +106,6 @@ impl Config {
         file.write_all(toml.as_bytes())
             .map_err(|e| err!(Io, "couldn't write to {}: {}", filename, e))?;
 
-        toml.clear();
         Ok(())
     }
 }
@@ -111,11 +113,11 @@ impl Config {
 impl Drop for Config {
     fn drop(&mut self) {
         for v in self.signing.values_mut() {
-            v.as_bytes().clear();
+            v.zeroize();
         }
 
         for v in self.encryption.values_mut() {
-            v.as_bytes().clear();
+            v.zeroize();
         }
     }
 }

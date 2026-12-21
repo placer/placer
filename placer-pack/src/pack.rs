@@ -11,6 +11,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::slice::Iter;
 pub use uuid::Uuid;
+use zeroize::Zeroizing;
 
 #[cfg(feature = "signer")]
 use crate::crypto::Signer;
@@ -71,7 +72,10 @@ impl Pack {
         let canonical_base = base.canonicalize()?;
 
         for filename in input {
-            let path = canonical_base.join(&filename).canonicalize()?;
+            let path = canonical_base.join(filename).canonicalize()?;
+            let relative_path = path
+                .strip_prefix(&canonical_base)
+                .map_err(|_| err!(Io, "input {} is outside the base directory", path.display()))?;
             let modified_at = fs::metadata(&path)
                 .and_then(|meta| meta.modified())
                 .map_err(|e| err!(Io, "couldn't stat {}: {}", path.to_string_lossy(), e))?;
@@ -80,11 +84,13 @@ impl Pack {
                 .map_err(|e| err!(Io, "couldn't open {}: {}", path.to_string_lossy(), e))?;
 
             let mut body = vec![];
-            file.read_to_end(&mut body)?;
+            file.by_ref()
+                .take(MAX_PACK_SIZE as u64 + 1)
+                .read_to_end(&mut body)?;
+            check_pack_size(body.len())?;
 
             // All paths for files in the pack are absolute
-            let absolute_path =
-                PathBuf::from("/").join(&path.strip_prefix(&canonical_base).unwrap());
+            let absolute_path = PathBuf::from("/").join(relative_path);
 
             files.push(PackFile {
                 filename: absolute_path.to_string_lossy().to_string(),
@@ -111,16 +117,9 @@ impl Pack {
             .map_err(|e| err!(Io, "couldn't open {}: {}", path.to_string_lossy(), e))?;
 
         let mut data = vec![];
-        file.read_to_end(&mut data)?;
-
-        if data.len() > MAX_PACK_SIZE {
-            fail!(
-                Serialization,
-                "pack too large: {}-bytes (max {})",
-                data.len(),
-                MAX_PACK_SIZE
-            )
-        }
+        file.by_ref()
+            .take(MAX_PACK_SIZE as u64 + 1)
+            .read_to_end(&mut data)?;
 
         Self::verify_and_decrypt(&data, key_lookup)
     }
@@ -130,6 +129,8 @@ impl Pack {
     where
         F: Fn(&Fingerprints, &Uuid) -> Option<(PublicKey, Encryptor)>,
     {
+        check_pack_size(bytes.len())?;
+
         if bytes.len() < PACK_V0_MAGIC_STRING.len() {
             fail!(
                 Parse,
@@ -170,16 +171,18 @@ impl Pack {
             .ok_or_else(|| err!(Parse, "couldn't parse date from pack file"))?;
 
         public_key.verify(&proto.ciphertext, &proto.signature)?;
-        let plaintext = encryptor
-            .open(
-                &[
-                    &date_proto.value,
-                    proto.encryption_key_fingerprint.as_bytes(),
-                    proto.signing_key_fingerprint.as_bytes(),
-                ],
-                &proto.ciphertext,
-            )
-            .map_err(|_| err!(Crypto, "decryption failed"))?;
+        let plaintext = Zeroizing::new(
+            encryptor
+                .open(
+                    [
+                        &date_proto.value,
+                        proto.encryption_key_fingerprint.as_bytes(),
+                        proto.signing_key_fingerprint.as_bytes(),
+                    ],
+                    &proto.ciphertext,
+                )
+                .map_err(|_| err!(Crypto, "decryption failed"))?,
+        );
 
         // Ensure pack has a timestamp in the past
         // If it does have a future timestamp, ensure it's within an acceptable skew threshold
@@ -191,8 +194,8 @@ impl Pack {
             );
         }
 
-        let payload =
-            Payload::decode(&plaintext).map_err(|e| err!(Parse, "payload parsing error: {}", e))?;
+        let payload = Payload::decode(plaintext.as_slice())
+            .map_err(|e| err!(Parse, "payload parsing error: {}", e))?;
 
         Ok(Self {
             uuid,
@@ -215,18 +218,17 @@ impl Pack {
         let signing_public_key = signer.public_key()?;
         let signing_key_fingerprint = signing_public_key.to_fingerprint();
 
-        let mut plaintext = self.serialize()?;
+        let plaintext = Zeroizing::new(self.serialize()?);
         let ciphertext = encryptor.seal(
-            &[
+            [
                 &date.value,
                 encryption_key_fingerprint.as_bytes(),
                 signing_key_fingerprint.as_bytes(),
             ],
             &plaintext,
-        );
-        plaintext.clear();
+        )?;
 
-        let signature = signer.sign(&ciphertext)?.as_ref().into();
+        let signature = signer.sign(&ciphertext)?.to_bytes().to_vec();
         let mut output = Vec::from(PACK_V0_MAGIC_STRING);
 
         let proto = PackProto {
@@ -240,7 +242,9 @@ impl Pack {
 
         proto
             .encode(&mut output)
-            .map_err(|e| err!(Serialization, "couldn't encode pack: {}", e.to_string()))?;
+            .map_err(|e| err!(Serialization, "couldn't encode pack: {}", e))?;
+
+        check_pack_size(output.len())?;
 
         Ok(output)
     }
@@ -253,18 +257,142 @@ impl Pack {
     /// Serialize the payload of a pack
     #[cfg(feature = "signer")]
     fn serialize(self) -> Result<Vec<u8>, Error> {
-        let mut output = vec![];
-        Payload { files: self.files }.encode(&mut output).unwrap();
-
-        if output.len() > MAX_PACK_SIZE {
-            fail!(
-                Serialization,
-                "pack too large: {}-bytes (max {})",
-                output.len(),
-                MAX_PACK_SIZE
-            )
-        }
+        let payload = Payload { files: self.files };
+        check_pack_size(payload.encoded_len())?;
+        let output = payload.encode_to_vec();
 
         Ok(output)
+    }
+}
+
+/// Apply the same byte limit to file input, decoded packs, and encoded output.
+fn check_pack_size(length: usize) -> Result<(), Error> {
+    if length > MAX_PACK_SIZE {
+        fail!(
+            Serialization,
+            "pack too large: {}-bytes (max {})",
+            length,
+            MAX_PACK_SIZE
+        );
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_PACK_SIZE, Pack};
+
+    #[test]
+    fn oversized_input_is_rejected_before_key_lookup() {
+        let input = vec![0; MAX_PACK_SIZE + 1];
+        let result = Pack::verify_and_decrypt(&input, |_, _| {
+            panic!("oversized input should not reach key lookup")
+        });
+        assert!(result.is_err());
+    }
+
+    #[cfg(feature = "signer")]
+    mod creation {
+        use super::*;
+        use crate::crypto::{Encryptor, Signer};
+        use crate::keyuri::{ENCRYPTION_KEY_PREFIX, bech32k};
+        use crate::pack::{DEFAULT_CONTENT_TYPE, PackFile};
+        use chrono::{DateTime, Utc};
+        use std::{fs, path::PathBuf};
+        use uuid::Uuid;
+
+        #[test]
+        fn files_survive_create_encrypt_sign_and_read() {
+            let directory = tempfile::tempdir().unwrap();
+            fs::create_dir(directory.path().join("etc")).unwrap();
+            fs::write(directory.path().join("etc/first.conf"), b"first\n").unwrap();
+            fs::write(directory.path().join("etc/second.conf"), b"second\n").unwrap();
+
+            let uuid = Uuid::from_bytes([3; 16]);
+            let date = DateTime::<Utc>::from_timestamp(1_514_764_800, 123).unwrap();
+            let mut pack = Pack::create(
+                uuid,
+                directory.path(),
+                &[
+                    PathBuf::from("etc/first.conf"),
+                    PathBuf::from("etc/second.conf"),
+                ],
+            )
+            .unwrap();
+            pack.date = date;
+            let expected_files = pack.files.clone();
+
+            let signer = Signer::from_bytes(&[7; 32]).unwrap();
+            let public_key = signer.public_key().unwrap();
+            let key_uri = bech32k::encode(ENCRYPTION_KEY_PREFIX, &[42; 32]);
+            let mut encryptor = Encryptor::from_keyuri(&key_uri, uuid.as_bytes()).unwrap();
+            let encryption_fingerprint = encryptor.fingerprint().to_owned();
+            let encoded = pack.encrypt_and_sign(&mut encryptor, &signer).unwrap();
+
+            let decoded = Pack::verify_and_decrypt(&encoded, |fingerprints, pack_uuid| {
+                assert_eq!(pack_uuid, &uuid);
+                assert_eq!(fingerprints.signing_key, public_key.to_fingerprint());
+                assert_eq!(fingerprints.encryption_key, encryption_fingerprint);
+                Some((
+                    public_key,
+                    Encryptor::from_keyuri(&key_uri, pack_uuid.as_bytes()).unwrap(),
+                ))
+            })
+            .unwrap();
+
+            assert_eq!(decoded.uuid, uuid);
+            assert_eq!(decoded.date, date);
+            assert_eq!(decoded.files, expected_files);
+            assert_eq!(decoded.files[0].filename, "/etc/first.conf");
+            assert_eq!(decoded.files[0].body, b"first\n");
+            assert_eq!(decoded.files[1].filename, "/etc/second.conf");
+            assert_eq!(decoded.files[1].body, b"second\n");
+        }
+
+        #[test]
+        fn encoded_size_includes_the_envelope() {
+            let uuid = Uuid::from_bytes([3; 16]);
+            let pack = Pack {
+                uuid,
+                date: Utc::now(),
+                fingerprints: None,
+                files: vec![PackFile {
+                    filename: "/x".into(),
+                    content_type: DEFAULT_CONTENT_TYPE.into(),
+                    modified_at: None,
+                    body: vec![0; MAX_PACK_SIZE - 64],
+                }],
+            };
+            let signer = Signer::from_bytes(&[7; 32]).unwrap();
+            let key_uri = bech32k::encode(ENCRYPTION_KEY_PREFIX, &[42; 32]);
+            let mut encryptor = Encryptor::from_keyuri(&key_uri, uuid.as_bytes()).unwrap();
+
+            assert!(pack.encrypt_and_sign(&mut encryptor, &signer).is_err());
+        }
+
+        #[test]
+        fn input_outside_base_returns_an_error() {
+            let directory = tempfile::tempdir().unwrap();
+            let base = directory.path().join("base");
+            fs::create_dir(&base).unwrap();
+            fs::write(directory.path().join("outside"), b"outside\n").unwrap();
+
+            assert!(Pack::create(Uuid::nil(), &base, &[PathBuf::from("../outside")]).is_err());
+        }
+
+        #[test]
+        fn oversized_source_file_returns_an_error() {
+            let directory = tempfile::tempdir().unwrap();
+            let input = directory.path().join("large");
+            fs::File::create(&input)
+                .unwrap()
+                .set_len(MAX_PACK_SIZE as u64 + 1)
+                .unwrap();
+
+            assert!(
+                Pack::create(Uuid::nil(), directory.path(), &[PathBuf::from("large")]).is_err()
+            );
+        }
     }
 }

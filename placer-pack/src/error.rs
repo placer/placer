@@ -4,10 +4,10 @@ use crate::keyuri::bech32k;
 use std::io;
 
 /// placer-pack's error type
-#[derive(Clone, Eq, PartialEq, Debug, Fail)]
+#[derive(Clone, Eq, PartialEq, Debug, thiserror::Error)]
 pub enum Error {
     /// Error in configuration file
-    #[fail(display = "invalid config file: {}", description)]
+    #[error("invalid config file: {description}")]
     #[allow(clippy::enum_variant_names)]
     Config {
         /// Description of the error
@@ -15,35 +15,35 @@ pub enum Error {
     },
 
     /// Error in a cryptographic algorithm or provider
-    #[fail(display = "{}", description)]
+    #[error("{description}")]
     Crypto {
         /// Description of the error
         description: String,
     },
 
-    /// Malformatted or otherwise invalid cryptographic key
-    #[fail(display = "{}", description)]
+    /// Malformed or otherwise invalid cryptographic key
+    #[error("{description}")]
     InvalidKey {
         /// Description of the error
         description: String,
     },
 
     /// Input/output error
-    #[fail(display = "{}", description)]
+    #[error("{description}")]
     Io {
         /// Description of the error
         description: String,
     },
 
     /// Error parsing data
-    #[fail(display = "{}", description)]
+    #[error("{description}")]
     Parse {
         /// Description of the error
         description: String,
     },
 
     /// Error serializing a value
-    #[fail(display = "{}", description)]
+    #[error("{description}")]
     Serialization {
         /// Description of the error
         description: String,

@@ -1,10 +1,12 @@
 //! Quarantine configuration: where bad files go when they die
 
+use serde::Deserialize;
 use std::path::PathBuf;
 
 /// File quarantine config
 #[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
+#[allow(dead_code)] // The legacy schema is accepted, but quarantine is not implemented.
 pub struct QuarantineConfig {
     /// Path to the cache directory
     pub path: PathBuf,

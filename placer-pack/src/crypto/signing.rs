@@ -6,7 +6,7 @@ mod public_key;
 #[cfg(feature = "signer")]
 mod signer;
 
-pub use self::public_key::{PublicKey, PUBLIC_KEY_SIZE};
+pub use self::public_key::PublicKey;
 #[cfg(feature = "signer")]
 pub use self::signer::Signer;
 

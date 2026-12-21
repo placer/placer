@@ -1,9 +1,8 @@
 //! Ed25519 public keys
 
 use crate::error::Error;
-use crate::keyuri::{bech32k, fingerprint, VERIFY_KEY_PREFIX};
+use crate::keyuri::{VERIFY_KEY_PREFIX, bech32k, fingerprint};
 use signatory::{ed25519, signature::Verifier};
-use std::convert::TryFrom;
 
 /// Size of an Ed25519 public key
 pub const PUBLIC_KEY_SIZE: usize = 32;
@@ -21,7 +20,7 @@ impl PublicKey {
         let (prefix, bytes) = bech32k::decode(keyuri)?;
 
         if prefix != VERIFY_KEY_PREFIX {
-            fail!(InvalidKey, "invalid encryption key prefix: {}", prefix);
+            fail!(InvalidKey, "invalid verification key prefix: {}", prefix);
         }
 
         if bytes.len() != PUBLIC_KEY_SIZE {
@@ -67,7 +66,7 @@ impl PublicKey {
         })?;
 
         ed25519::VerifyingKey::from_bytes(&self.0)
-            .unwrap()
+            .map_err(|e| err!(InvalidKey, "invalid verification key: {}", e))?
             .verify(message, &sig)
             .map_err(|_| err!(Crypto, "signature verification failed!"))
     }

@@ -104,7 +104,7 @@ pub fn decode(encoded: &str) -> Result<(String, Vec<u8>), Error> {
             b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z' => match byte {
                 // These characters are not valid
                 b'1' | b'B' | b'I' | b'O' | b'b' | b'i' | b'o' => {
-                    return Err(Error::CharInvalid { byte })
+                    return Err(Error::CharInvalid { byte });
                 }
                 _ => (),
             },
@@ -267,40 +267,40 @@ impl Base32Converter {
 }
 
 /// Error types for Bech32 encoding / decoding
-#[derive(Clone, Eq, PartialEq, Debug, Fail)]
+#[derive(Clone, Eq, PartialEq, Debug, thiserror::Error)]
 pub enum Error {
     /// KeyURI is missing the ';' character
-    #[fail(display = "missing separator character: \";\"")]
+    #[error("missing separator character: \";\"")]
     SeparatorMissing,
 
     /// Checksum for the Bech32 string does not match expected value
-    #[fail(display = "checksum mismatch")]
+    #[error("checksum mismatch")]
     ChecksumInvalid,
 
     /// String is too short or long
-    #[fail(display = "invalid KeyURI length (min 8, max 90)")]
+    #[error("invalid KeyURI length (min 8, max 90)")]
     LengthInvalid,
 
     /// Character is not valid
-    #[fail(display = "character invalid ({})'", byte)]
+    #[error("character invalid ({byte})")]
     CharInvalid {
         /// Invalid byte
         byte: u8,
     },
 
     /// Data is not valid
-    #[fail(display = "data invalid ({})", byte)]
+    #[error("data invalid ({byte})")]
     DataInvalid {
         /// Invalid byte
         byte: u8,
     },
 
     /// Padding missing/invalid
-    #[fail(display = "padding invalid")]
+    #[error("padding invalid")]
     PaddingInvalid,
 
     /// Mixed-case string
-    #[fail(display = "string contains mixed-case")]
+    #[error("string contains mixed-case")]
     CaseInvalid,
 }
 
@@ -313,7 +313,7 @@ mod tests {
     const EXAMPLE_ENCODED: &str = "example.prefix;qrlszqsr9fjsjhjw53";
 
     #[test]
-    fn test_beck32k_roundtrip() {
+    fn test_bech32k_roundtrip() {
         let encoded = encode(EXAMPLE_PREFIX, EXAMPLE_DATA);
         assert_eq!(encoded, EXAMPLE_ENCODED);
 

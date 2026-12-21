@@ -1,8 +1,11 @@
 //! Logging configuration
 
+use serde::Deserialize;
+
 /// Logging configuration
 #[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
+#[allow(dead_code)] // The legacy schema is accepted, but logging uses stderr.
 pub struct LogConfig {
     /// Path to logfile
     pub path: String,

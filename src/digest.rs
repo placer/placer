@@ -10,9 +10,7 @@ pub struct Digest([u8; 32]);
 impl Digest {
     /// Create a SHA-256 digest of the given data
     pub fn for_bytes(input: &[u8]) -> Digest {
-        let mut result = [0u8; 32];
-        result.copy_from_slice(Sha256::digest(input).as_slice());
-        Digest(result)
+        Digest(Sha256::digest(input).into())
     }
 }
 

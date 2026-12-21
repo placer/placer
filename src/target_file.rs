@@ -2,14 +2,11 @@
 
 use slog::Logger;
 use std::collections::BTreeMap;
-use std::ffi::{CString, OsStr, OsString};
-use std::fs::{self, OpenOptions, Permissions};
+use std::fs::{File, Permissions};
 use std::io::Write;
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{PermissionsExt, fchown};
 use std::path::{Path, PathBuf};
-use std::u32;
-use users::{gid_t, uid_t, Groups, Users, UsersCache};
+use users::{Groups, Users, UsersCache, gid_t, uid_t};
 
 use crate::config::{FileConfig, HookConfig};
 use crate::error::Error;
@@ -64,7 +61,14 @@ impl TargetFile {
             )
         })?;
 
-        let canonical_path = canonical_parent.join(non_canonical_path.file_name().unwrap());
+        let filename = non_canonical_path.file_name().ok_or_else(|| {
+            err!(
+                Config,
+                "path has no filename: {}",
+                non_canonical_path.display()
+            )
+        })?;
+        let canonical_path = canonical_parent.join(filename);
 
         // Disallow non-canonical paths in configuration
         ensure!(
@@ -83,10 +87,15 @@ impl TargetFile {
             .get_group_by_name(&config.group)
             .ok_or_else(|| err!(Config, "invalid group: {}", &config.group))?;
 
-        let permissions = Permissions::from_mode(
-            u32::from_str_radix(&config.mode, 8)
-                .map_err(|e| err!(Config, "bad mode: {} ({:?})", &config.mode, e))?,
+        let mode = u32::from_str_radix(&config.mode, 8)
+            .map_err(|e| err!(Config, "bad mode: {} ({:?})", &config.mode, e))?;
+        ensure!(
+            mode <= 0o7777,
+            Config,
+            "file mode must contain only permission bits: {}",
+            config.mode
         );
+        let permissions = Permissions::from_mode(mode);
 
         Ok(Self {
             path: canonical_path,
@@ -103,30 +112,25 @@ impl TargetFile {
     /// against it, and if they all succeed overwrite the target file, then
     /// run any after hooks
     pub fn place(&self, body: &[u8], log: &Logger) -> Result<(), Error> {
-        let mut temp_filename = OsString::from(PLACER_TEMPFILE_PREFIX);
-        temp_filename.push(self.path.file_name().unwrap());
+        let parent = self
+            .path
+            .parent()
+            .ok_or_else(|| err!(Io, "target has no parent"))?;
+        let parent_directory = File::open(parent)?;
 
-        // Write the data to a temp file first so we can swap it out
-        // semi-atomically
-        let temp_path = self.path.with_file_name(&temp_filename);
+        // Stage beside the destination so the final rename stays on one filesystem.
+        // tempfile creates a new private file and removes it if validation fails.
+        // The configured parent directory must be administrator-controlled.
+        let mut staged = tempfile::Builder::new()
+            .prefix(PLACER_TEMPFILE_PREFIX)
+            .tempfile_in(parent)?;
+        staged.write_all(body)?;
 
-        // Blow the temp file away to ensure it's recreated with the right perms
-        // TODO: maybe warn if this errors on something other than ENOENT
-        let _ = fs::remove_file(&temp_path);
-
-        {
-            let mut file = OpenOptions::new()
-                .create(true)
-                .write(true)
-                .truncate(true)
-                .mode(self.permissions.mode())
-                .open(&temp_path)?;
-
-            file.write_all(body)?;
-        }
-
-        // Set ownership on the path
-        chown(&temp_path, self.uid, self.gid)?;
+        // Set ownership through the open file, then apply the exact mode. chown
+        // can clear special permission bits, and creation modes are filtered by
+        // umask, so chmod belongs after writing and setting ownership.
+        fchown(staged.as_file(), Some(self.uid), Some(self.gid))?;
+        staged.as_file().set_permissions(self.permissions.clone())?;
 
         // Run before hooks
         for hook in &self.before_hooks {
@@ -137,20 +141,24 @@ impl TargetFile {
                 hook.path.to_string_lossy(),
             );
 
-            if let Err(e) = hook.run(&temp_path) {
-                // TODO: maybe warn if this errors on something other than ENOENT
-                let _ = fs::remove_file(&temp_path);
-                return Err(e);
-            }
+            hook.run(staged.path())?;
         }
 
-        // TODO: make a hard link to the original file so we can do
-        // post-placement processing/quarantine on it
-        // fs::hard_link(self.path, quarantine_filename)?;
-
-        // Replace the current file with the new version
-        // TODO: use renameat2() on Linux when available?
-        fs::rename(&temp_path, &self.path)?;
+        // Flush the validated file before replacing the destination. Persist is
+        // atomic for this individual file; a pack is not a multi-file transaction.
+        staged.as_file().sync_all()?;
+        staged
+            .persist(&self.path)
+            .map_err(|error| Error::from(error.error))?;
+        let directory_sync_error = parent_directory.sync_all().err();
+        if let Some(error) = &directory_sync_error {
+            warn!(
+                log,
+                "installed {} but could not sync its directory: {}",
+                self.path.display(),
+                error
+            );
+        }
 
         // Run after hooks
         for hook in &self.after_hooks {
@@ -161,7 +169,25 @@ impl TargetFile {
                 hook.path.to_string_lossy(),
             );
 
-            hook.run(&temp_path)?;
+            hook.run(&self.path).map_err(|error| {
+                err!(
+                    Hook,
+                    "installed '{}' but after-hook failed: {}",
+                    self.path.display(),
+                    error
+                )
+            })?;
+        }
+
+        // Once renamed, the new file is visible. Run its after-hooks even if
+        // directory syncing failed, then report the durability failure clearly.
+        if let Some(error) = directory_sync_error {
+            fail!(
+                Io,
+                "installed '{}' but could not sync its directory: {}",
+                self.path.display(),
+                error
+            );
         }
 
         Ok(())
@@ -175,7 +201,7 @@ fn process_hook_configs(
 ) -> Result<Vec<Hook>, Error> {
     let mut result = vec![];
 
-    if let Some(ref hooks) = *hooks {
+    if let Some(hooks) = hooks {
         for (path, hook_config) in hooks {
             result.push(Hook::new(path, hook_config, cache)?);
         }
@@ -184,17 +210,97 @@ fn process_hook_configs(
     Ok(result)
 }
 
-/// "Safe" wrapper for chown
-// TODO: find (or create) a crate to supply this, or get stable Rust to
-#[allow(unsafe_code)]
-fn chown(path: &Path, uid: uid_t, gid: gid_t) -> Result<(), Error> {
-    let path_osstr: &OsStr = path.as_ref();
-    let path_cstring = CString::new(path_osstr.as_bytes()).unwrap();
-    let ret = unsafe { libc::chown(path_cstring.as_ptr(), uid, gid) };
+#[cfg(test)]
+mod tests {
+    use super::{PLACER_TEMPFILE_PREFIX, TargetFile};
+    use crate::hook::Hook;
+    use slog::Logger;
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    use std::path::Path;
 
-    if ret == 0 {
-        Ok(())
-    } else {
-        Err(err!(Io, "chown failed: {}", errno::errno()))
+    fn target(path: &Path) -> TargetFile {
+        TargetFile {
+            path: path.to_owned(),
+            pack: "base".to_owned(),
+            uid: users::get_current_uid(),
+            gid: users::get_current_gid(),
+            permissions: Permissions::from_mode(0o640),
+            before_hooks: Vec::new(),
+            after_hooks: Vec::new(),
+        }
+    }
+
+    fn shell_hook(command: &str, args: &[&str]) -> Hook {
+        let mut hook_args = vec!["-c".into(), command.into(), "placer-test".into()];
+        hook_args.extend(args.iter().map(Into::into));
+        Hook {
+            path: "/bin/sh".into(),
+            uid: users::get_current_uid(),
+            gid: users::get_current_gid(),
+            args: hook_args,
+        }
+    }
+
+    #[test]
+    fn hooks_see_the_staged_file_then_the_installed_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config");
+        fs::write(&path, b"old").unwrap();
+        let mut target = target(&path);
+        target.before_hooks.push(shell_hook(
+            "test \"$1\" != \"$2\" && test \"$(cat \"$1\")\" = new && test \"$(cat \"$2\")\" = old",
+            &["%f", path.to_str().unwrap()],
+        ));
+        target.after_hooks.push(shell_hook(
+            "test \"$1\" = \"$2\" && test \"$(cat \"$1\")\" = new",
+            &["%f", path.to_str().unwrap()],
+        ));
+        let log = Logger::root(slog::Discard, o!());
+        target.place(b"new", &log).unwrap();
+
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        let metadata = fs::metadata(&path).unwrap();
+        assert_eq!(metadata.permissions().mode() & 0o7777, 0o640);
+        assert_eq!(metadata.uid(), target.uid);
+        assert_eq!(metadata.gid(), target.gid);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn failed_validation_keeps_the_original_and_cleans_up_staging() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config");
+        fs::write(&path, b"old").unwrap();
+        let mut target = target(&path);
+        target.before_hooks.push(shell_hook("exit 1", &[]));
+        assert!(
+            target
+                .place(b"new", &Logger::root(slog::Discard, o!()))
+                .is_err()
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"old");
+        assert!(fs::read_dir(dir.path()).unwrap().all(|entry| {
+            !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(PLACER_TEMPFILE_PREFIX)
+        }));
+    }
+
+    #[test]
+    fn after_hook_failure_does_not_roll_back_the_installed_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config");
+        fs::write(&path, b"old").unwrap();
+        let mut target = target(&path);
+        target.after_hooks.push(shell_hook("exit 1", &[]));
+        assert!(
+            target
+                .place(b"new", &Logger::root(slog::Discard, o!()))
+                .is_err()
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"new");
     }
 }

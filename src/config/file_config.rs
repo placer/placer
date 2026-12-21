@@ -1,5 +1,6 @@
 //! Configuration for files to be placed by placer
 
+use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -16,7 +17,7 @@ pub struct FileConfig {
     /// Group which owns this file
     pub group: String,
 
-    /// Permissions of logfile (in octal)
+    /// Permissions of the installed file (in octal)
     pub mode: String,
 
     /// Hooks to run before a file is placed

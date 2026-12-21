@@ -1,5 +1,6 @@
 //! Configuration for a pack source
 
+use serde::Deserialize;
 use std::collections::BTreeMap;
 
 /// Pack source configuration

@@ -4,19 +4,6 @@
 #![deny(missing_docs, unsafe_code, unused_import_braces, unused_qualifications)]
 
 #[macro_use]
-extern crate failure;
-
-#[macro_use]
-extern crate prost_derive;
-
-#[cfg(feature = "keyrings")]
-#[macro_use]
-extern crate serde_derive;
-
-#[cfg(feature = "keyrings")]
-extern crate toml;
-
-#[macro_use]
 mod macros;
 
 pub mod crypto;
@@ -30,4 +17,4 @@ mod protos;
 
 #[cfg(feature = "keyrings")]
 pub use crate::keyrings::Keyrings;
-pub use crate::pack::{Fingerprints, Pack, PackFile, MAX_PACK_SIZE};
+pub use crate::pack::{Fingerprints, MAX_PACK_SIZE, Pack, PackFile};

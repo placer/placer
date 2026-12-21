@@ -1,4 +1,6 @@
-# Example placer configuration file
+# Example Placer configuration. Create the source account and destination
+# directories before running `placer --check --config /etc/placer/placer.toml`.
+# All executable and destination directories must be administrator-controlled.
 
 keyrings = "/etc/placer/keyring.toml"
 
@@ -7,33 +9,27 @@ user = "placer"
 group = "placer"
 
 [sources.http.packs]
-passwd = "https://example.com/packs/passwd.pack"
+base = "https://example.com/packs/base.pack"
 
-[log]
-path = "/var/log/placer/placer.log"
+[files."/etc/ssh/sshd_config"]
+pack = "base"
 user = "root"
 group = "root"
-mode = "600"
+mode = "0600"
 
-[cache]
-path = "/var/cache/placer"
-
-[quarantine]
-path = "/var/preserve/placer"
-user = "nobody"
-group = "nobody"
-mode = "000"
-
-[files]
-"/etc/passwd" = { pack = "base", user = "root", group = "root", mode = "644" }
-"/etc/shadow" = { pack = "base", user = "root", group = "root", mode = "000" }
-"/etc/ssh/sshd_config" = { pack = "base", user = "root", group = "root", mode = "600" }
-"/etc/sudoers" = { pack = "base", user = "root", group = "root", mode = "660" }
-"/etc/yum.conf" = { pack = "base", user = "root", group = "root", mode = "644" }
-
-[files."/etc/group"]
-pack = "passwd"
+# Before-hooks receive the staged candidate as %f. A failed hook leaves the
+# installed file unchanged. Adjust executable paths for the target system.
+[files."/etc/ssh/sshd_config".before-hook."/usr/sbin/sshd"]
 user = "root"
 group = "root"
-mode = "0644"
-hooks = { after = ["/usr/sbin/grpconv"] } # regenerate /etc/gshadow
+args = ["-t", "-f", "%f"]
+
+# After-hooks run after replacement. %f refers to the installed destination.
+# The service is named "ssh" on Debian and "sshd" on some other systems.
+[files."/etc/ssh/sshd_config".after-hook."/usr/bin/systemctl"]
+user = "root"
+group = "root"
+args = ["reload", "ssh"]
+
+# The historical [log], [cache], and [quarantine] sections are accepted with
+# a warning but have no effect. Logging goes to stderr for service managers.

@@ -21,5 +21,5 @@ pub const FINGERPRINT_PREFIX: &str = "public.fingerprint:sha-256";
 /// Encode a `KeyURI` fingerprint of the given string (which should be a `KeyURI`)
 pub fn fingerprint(keyuri: &str) -> String {
     let digest = Sha256::digest(keyuri.as_bytes());
-    bech32k::encode(FINGERPRINT_PREFIX, digest.as_slice())
+    bech32k::encode(FINGERPRINT_PREFIX, &digest)
 }

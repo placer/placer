@@ -12,10 +12,10 @@ macro_rules! err {
 
 /// Create and return an error enum variant with a formatted message
 macro_rules! fail {
-    ($variant:ident, $msg:expr) => {
-        return Err(err!($variant, $msg).into());
-    };
-    ($variant:ident, $fmt:expr, $($arg:tt)+) => {
-        return Err(err!($variant, $fmt, $($arg)+).into());
-    };
+    ($variant:ident, $msg:expr) => {{
+        return Err(err!($variant, $msg));
+    }};
+    ($variant:ident, $fmt:expr, $($arg:tt)+) => {{
+        return Err(err!($variant, $fmt, $($arg)+));
+    }};
 }

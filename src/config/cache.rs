@@ -1,8 +1,11 @@
 //! Pack caching configuration
 
+use serde::Deserialize;
+
 /// Pack caching configuration
 #[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
+#[allow(dead_code)] // The legacy schema is accepted, but caching is not implemented.
 pub struct CacheConfig {
     /// Path to the cache directory
     pub path: String,

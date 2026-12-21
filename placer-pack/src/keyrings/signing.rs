@@ -1,10 +1,11 @@
 //! Signing keyring
 
 use std::collections::BTreeMap;
+use zeroize::Zeroizing;
 
-use crate::crypto::{Signer, SIGNING_KEY_SIZE};
+use crate::crypto::{SIGNING_KEY_SIZE, Signer};
 use crate::error::Error;
-use crate::keyuri::{bech32k, SIGNING_KEY_PREFIX};
+use crate::keyuri::{SIGNING_KEY_PREFIX, bech32k};
 
 /// Keyring of `Signer` values
 pub struct SigningKeyring {
@@ -13,11 +14,13 @@ pub struct SigningKeyring {
 }
 
 impl SigningKeyring {
+    /// Decode software signing keys indexed by their configured labels.
     pub fn new(keys: &BTreeMap<String, String>) -> Result<Self, Error> {
         let mut signers = BTreeMap::new();
 
         for (label, encoded_key) in keys {
-            let (prefix, mut decoded_key) = bech32k::decode(encoded_key)?;
+            let (prefix, decoded_key) = bech32k::decode(encoded_key)?;
+            let decoded_key = Zeroizing::new(decoded_key);
 
             if prefix != SIGNING_KEY_PREFIX {
                 fail!(InvalidKey, "invalid signing key type: \"{}\"", prefix);
@@ -34,8 +37,7 @@ impl SigningKeyring {
             }
 
             // TODO: support signers other than dalek
-            let signer = Signer::from_bytes(&decoded_key).unwrap();
-            decoded_key.clear();
+            let signer = Signer::from_bytes(&decoded_key)?;
 
             if signers.insert(label.to_owned(), signer).is_some() {
                 fail!(InvalidKey, "duplicate signing key: \"{}\"", label);

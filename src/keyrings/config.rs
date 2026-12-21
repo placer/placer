@@ -1,12 +1,13 @@
 //! Keyring configuration file
 
 use crate::error::Error;
-use clear_on_drop::clear::Clear;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use zeroize::{Zeroize, Zeroizing};
 
 /// Mandatory file permissions for config file.
 /// Restricted since they (may) contain encryption keys
@@ -14,6 +15,7 @@ pub const REQUIRED_FILE_PERMISSIONS: u32 = 0o600;
 
 /// Keyring configuration
 #[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
 pub struct KeyringConfig {
     /// Digital signature keyring
     pub signing: BTreeMap<String, String>,
@@ -38,8 +40,8 @@ impl KeyringConfig {
             );
         }
 
-        let mut data = String::new();
-        file.read_to_string(&mut data).unwrap();
+        let mut data = Zeroizing::new(String::new());
+        file.read_to_string(&mut data)?;
 
         toml::from_str(&data).map_err(|e| {
             err!(
@@ -55,7 +57,7 @@ impl KeyringConfig {
 impl Drop for KeyringConfig {
     fn drop(&mut self) {
         for v in self.encryption.values_mut() {
-            v.as_bytes().clear();
+            v.zeroize();
         }
     }
 }

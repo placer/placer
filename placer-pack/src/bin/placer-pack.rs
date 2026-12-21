@@ -6,84 +6,74 @@
 #[macro_use]
 extern crate slog;
 
+use clap::Parser;
 use slog::{Drain, Logger};
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process;
-use structopt::StructOpt;
 use uuid::Uuid;
 
 use placer_pack::keyrings::DEFAULT_KEY_LABEL;
 use placer_pack::{Keyrings, Pack};
 
-/// Command line arguments (using structopt as the parser)
-#[derive(StructOpt, Debug)]
-#[structopt(name = "placer-pack", about = "builder for placer packs")]
+/// Command-line arguments for creating packs and managing keyring files.
+#[derive(Parser, Debug)]
+#[command(name = "placer-pack", version, about = "builder for placer packs")]
 enum Opts {
-    #[structopt(name = "create", about = "create a placer pack (pretend it's tar!)")]
+    #[command(name = "create", about = "create a placer pack (pretend it's tar!)")]
     Create {
         /// Base directory for all files
-        #[structopt(short = "C", default_value = ".", parse(from_os_str))]
+        #[arg(short = 'C', default_value = ".")]
         base: PathBuf,
 
         /// Path to configuration file
-        #[structopt(
-            short = "c",
+        #[arg(
+            short = 'c',
             long = "config",
-            default_value = "placer-signing-keyring.toml",
-            parse(from_os_str)
+            default_value = "placer-signing-keyring.toml"
         )]
         config: PathBuf,
 
         /// Path to output file
-        #[structopt(short = "f", long = "file", parse(from_os_str))]
+        #[arg(short = 'f', long = "file")]
         output: PathBuf,
 
         /// Files to include in pack
-        #[structopt(name = "FILE", parse(from_os_str))]
+        #[arg(value_name = "FILE")]
         input: Vec<PathBuf>,
     },
 
-    #[structopt(
+    #[command(
         name = "export",
         about = "export a keyring suitable for a placer verifier"
     )]
     Export {
         /// Path to configuration file
-        #[structopt(
-            short = "c",
+        #[arg(
+            short = 'c',
             long = "config",
-            default_value = "placer-signing-keyring.toml",
-            parse(from_os_str)
+            default_value = "placer-signing-keyring.toml"
         )]
         config: PathBuf,
 
         /// Force overwrite the keyring if it exists
-        #[structopt(short = "f", long = "force")]
+        #[arg(short = 'f', long = "force")]
         force: bool,
 
         /// Output file to generate
-        #[structopt(
-            name = "OUTPUT",
-            default_value = "placer-verify-keyring.toml",
-            parse(from_os_str)
-        )]
+        #[arg(value_name = "OUTPUT", default_value = "placer-verify-keyring.toml")]
         output: PathBuf,
     },
 
-    #[structopt(name = "keygen", about = "generate random keyring for producing packs")]
+    #[command(name = "keygen", about = "generate random keyring for producing packs")]
     Keygen {
         /// Force overwrite the keyring if it exists
-        #[structopt(short = "f", long = "force")]
+        #[arg(short = 'f', long = "force")]
         force: bool,
 
         /// Output file to generate
-        #[structopt(
-            name = "OUTPUT",
-            default_value = "placer-signing-keyring.toml",
-            parse(from_os_str)
-        )]
+        #[arg(value_name = "OUTPUT", default_value = "placer-signing-keyring.toml")]
         output: PathBuf,
     },
 }
@@ -91,7 +81,7 @@ enum Opts {
 fn main() {
     let log = init_logger();
 
-    match Opts::from_args() {
+    match Opts::parse() {
         Opts::Create {
             base,
             config,
@@ -143,18 +133,18 @@ fn create(log: &Logger, base_dir: &Path, config: &Path, input: &[PathBuf], outpu
         process::exit(1);
     });
 
-    let output_filename = output.to_string_lossy().to_string();
-    let mut output_file = File::create(output).unwrap_or_else(|e| {
-        crit!(log, "couldn't open {} for writing: {}", output_filename, e);
-        process::exit(1);
-    });
-
     let serialized_pack = pack
         .encrypt_and_sign(&mut encryptor, signer)
         .unwrap_or_else(|e| {
             crit!(log, "error encrypting/signing pack: {}", e);
             process::exit(1);
         });
+
+    let output_filename = output.to_string_lossy().to_string();
+    let mut output_file = File::create(output).unwrap_or_else(|e| {
+        crit!(log, "couldn't open {} for writing: {}", output_filename, e);
+        process::exit(1);
+    });
 
     output_file.write_all(&serialized_pack).unwrap_or_else(|e| {
         crit!(log, "error writing pack: {}", e);

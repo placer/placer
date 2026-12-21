@@ -3,7 +3,7 @@
 /// Create a new error (of a given enum variant) with a formatted message
 macro_rules! err {
     ($variant:ident, $msg:expr) => {
-        ::error::Error::$variant { description: $msg.to_owned() }
+        crate::error::Error::$variant { description: $msg.to_owned() }
     };
     ($variant:ident, $fmt:expr, $($arg:tt)+) => {
         crate::error::Error::$variant { description: format!($fmt, $($arg)+) }
@@ -13,26 +13,26 @@ macro_rules! err {
 /// Create and return an error enum variant with a formatted message
 #[allow(unused_macros)]
 macro_rules! fail {
-    ($variant:ident, $msg:expr) => {
-        return Err(err!($variant, $msg).into());
-    };
-    ($variant:ident, $fmt:expr, $($arg:tt)+) => {
-        return Err(err!($variant, $fmt, $($arg)+).into());
-    };
+    ($variant:ident, $msg:expr) => {{
+        return Err(err!($variant, $msg));
+    }};
+    ($variant:ident, $fmt:expr, $($arg:tt)+) => {{
+        return Err(err!($variant, $fmt, $($arg)+));
+    }};
 }
 
 // Assert a condition is true, returning an error type with a formatted message if not
 //
-// This works like the identically named function in failure, but we want an error kind too
+// Keep the error category alongside the condition's explanation.
 macro_rules! ensure {
     ($condition: expr, $variant:ident, $msg:expr) => {
         if !($condition) {
-            return Err(err!($variant, $msg).into());
+            return Err(err!($variant, $msg));
         }
     };
     ($condition: expr, $variant:ident, $fmt:expr, $($arg:tt)+) => {
         if !($condition) {
-            return Err(err!($variant, $fmt, $($arg)+).into());
+            return Err(err!($variant, $fmt, $($arg)+));
         }
     };
 }

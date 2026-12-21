@@ -1,6 +1,7 @@
 //! Encryption keyring
 
 use std::collections::BTreeMap;
+use zeroize::Zeroize;
 
 use crate::error::Error;
 use placer_pack::crypto::Encryptor;
@@ -19,8 +20,13 @@ impl EncryptionKeyring {
 
         for (label, encoded_key) in keys {
             if !encoded_key.starts_with(ENCRYPTION_KEY_PREFIX) {
-                fail!(InvalidKey, "invalid encryption KeyURI: {}", encoded_key,)
+                fail!(InvalidKey, "invalid encryption KeyURI for key: {}", label)
             }
+
+            // Check the encoded key at startup, including its checksum and
+            // length. Actual pack processing supplies the pack's UUID as salt.
+            Encryptor::from_keyuri(encoded_key, &[0; 16])
+                .map_err(|e| err!(InvalidKey, "invalid encryption key '{}': {}", label, e))?;
 
             if k.insert(keyuri::fingerprint(encoded_key), encoded_key.clone())
                 .is_some()
@@ -36,9 +42,17 @@ impl EncryptionKeyring {
     #[inline]
     pub fn get(&self, key: &str, salt: &[u8]) -> Result<Encryptor, Error> {
         match self.keys.get(key) {
-            Some(k) => Ok(Encryptor::from_keyuri(k, salt)
-                .map_err(|e| err!(InvalidKey, "invalid encryption KeyURI: \"{}\" ({})", k, e))?),
+            Some(k) => Encryptor::from_keyuri(k, salt)
+                .map_err(|e| err!(InvalidKey, "invalid encryption key: {}", e)),
             None => fail!(InvalidKey, "unknown encryption key: \"{}\"", key),
+        }
+    }
+}
+
+impl Drop for EncryptionKeyring {
+    fn drop(&mut self) {
+        for key in self.keys.values_mut() {
+            key.zeroize();
         }
     }
 }

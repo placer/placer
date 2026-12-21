@@ -2,38 +2,40 @@
 name    = "placer-pack"
 version = "0.0.1"
 authors = ["Tony Arcieri <tony@iqlusion.io>"]
-edition = "2018"
-publish = false # iqlusion-internal crate
+description = "Encrypted and signed configuration packs for Placer"
+repository = "https://github.com/placer/placer"
+license = "Apache-2.0"
+edition = "2024"
+rust-version = "1.91"
+publish = false
+
+[[bin]]
+name = "placer-pack"
+required-features = ["cli"]
 
 [dependencies]
-aes-siv = "0.6"
-bytes = "0.4"
+aes-siv = { version = "0.8", default-features = false, features = ["alloc", "zeroize"] }
 chrono = "0.4"
-clear_on_drop = "0.2"
-failure = "0.1"
-hkdf = "0.4"
-prost = "0.3"
-prost-derive = "0.3"
-rand = "0.4"
-serde = { version = "1.0", optional = true }
-serde_derive = { version  = "1.0", optional = true }
-sha2 = "0.7"
-signatory = { version = "0.23.2", features = ["ed25519"] }
+clap = { version = "4.6", features = ["derive"], optional = true }
+getrandom = { version = "0.4", optional = true }
+hkdf = "0.13"
+prost = "0.14"
+serde = { version = "1", features = ["derive"], optional = true }
+sha2 = "0.11"
+signatory = { version = "0.27", features = ["ed25519"] }
 slog = { version = "2", optional = true }
-slog-async = { version = "2", optional = true }
-slog-term = { version =  "2", optional = true }
-structopt = { version = "0.2", optional = true }
-tai64 = { version = "0.2", features = ["chrono"] }
-toml = { version  = "0.5", optional = true }
-uuid = { version = "0.8", default-features = false, features = ["v4"] }
-yubihsm = { version = "0.39", optional = true }
+slog-term = { version = "2", optional = true }
+tai64 = "4.1"
+thiserror = "2"
+toml = { version = "1.2", optional = true }
+uuid = { version = "1.29", default-features = false, features = ["std"] }
+zeroize = "1.9"
 
-[build-dependencies]
-prost-build = "0.3"
+[dev-dependencies]
+tempfile = "3"
 
 [features]
-cli = ["signer", "slog", "slog-async", "slog-term", "structopt", "toml"]
-default = ["cli", "yubihsm-provider"]
-keyrings = ["serde", "serde_derive"]
-signer = ["keyrings"]
-yubihsm-provider = ["yubihsm"]
+cli = ["keyrings", "dep:clap", "dep:slog", "dep:slog-term", "uuid/v4"]
+default = ["cli"]
+keyrings = ["signer", "dep:getrandom", "dep:serde", "dep:toml"]
+signer = []

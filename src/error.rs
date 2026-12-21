@@ -3,38 +3,38 @@
 use std::io;
 
 /// placer's error type
-#[derive(Clone, Eq, PartialEq, Debug, Fail)]
+#[derive(Clone, Eq, PartialEq, Debug, thiserror::Error)]
 pub enum Error {
     /// Error in configuration file
-    #[fail(display = "{}", description)]
+    #[error("{description}")]
     Config {
         /// Description of the error
         description: String,
     },
 
     /// Error executing a before/after hook
-    #[fail(display = "{}", description)]
+    #[error("{description}")]
     Hook {
         /// Description of the error
         description: String,
     },
 
     /// Malformatted or otherwise invalid cryptographic key
-    #[fail(display = "{}", description)]
+    #[error("{description}")]
     InvalidKey {
         /// Description of the error
         description: String,
     },
 
     /// Input/output error
-    #[fail(display = "{}", description)]
+    #[error("{description}")]
     Io {
         /// Description of the error
         description: String,
     },
 
     /// Error with a source subprocess
-    #[fail(display = "{}", description)]
+    #[error("{description}")]
     Source {
         /// Description of the error
         description: String,

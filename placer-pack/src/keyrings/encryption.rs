@@ -1,6 +1,7 @@
 //! Encryption keyring
 
 use std::collections::BTreeMap;
+use zeroize::Zeroize;
 
 use crate::crypto::Encryptor;
 use crate::error::Error;
@@ -21,8 +22,16 @@ impl EncryptionKeyring {
     #[inline]
     pub fn get(&self, key: &str, salt: &[u8]) -> Result<Encryptor, Error> {
         match self.keys.get(key) {
-            Some(k) => Ok(Encryptor::from_keyuri(k, salt)?),
+            Some(k) => Encryptor::from_keyuri(k, salt),
             None => fail!(InvalidKey, "unknown encryption key: \"{}\"", key),
+        }
+    }
+}
+
+impl Drop for EncryptionKeyring {
+    fn drop(&mut self) {
+        for key in self.keys.values_mut() {
+            key.zeroize();
         }
     }
 }

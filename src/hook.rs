@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use users::{gid_t, uid_t, Groups, Users, UsersCache};
+use users::{Groups, Users, UsersCache, gid_t, uid_t};
 
 use crate::config::HookConfig;
 use crate::error::Error;
@@ -48,7 +48,14 @@ impl Hook {
             )
         })?;
 
-        let canonical_path = canonical_parent.join(non_canonical_path.file_name().unwrap());
+        let filename = non_canonical_path.file_name().ok_or_else(|| {
+            err!(
+                Config,
+                "hook path has no filename: {}",
+                non_canonical_path.display()
+            )
+        })?;
+        let canonical_path = canonical_parent.join(filename);
 
         // Disallow non-canonical paths in configuration
         ensure!(
@@ -69,8 +76,8 @@ impl Hook {
 
         let mut args = vec![];
 
-        if config.args.is_some() {
-            for arg in config.args.as_ref().unwrap() {
+        if let Some(config_args) = &config.args {
+            for arg in config_args {
                 args.push(OsString::from(arg));
             }
         }

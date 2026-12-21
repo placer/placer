@@ -1,7 +1,7 @@
 //! Signing and encryption keyrings
 
-use placer_pack::crypto::{Encryptor, PublicKey};
 use placer_pack::Fingerprints;
+use placer_pack::crypto::{Encryptor, PublicKey};
 use std::path::Path;
 use uuid::Uuid;
 
